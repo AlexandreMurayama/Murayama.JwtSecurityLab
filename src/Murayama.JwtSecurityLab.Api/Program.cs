@@ -97,6 +97,23 @@ builder.Services
 
             ClockSkew = TimeSpan.Zero
         };
+    })
+    .AddJwtBearer("InvalidIssuerAudienceJwt", options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            // INTENTIONALLY VULNERABLE:
+            // Tokens from any issuer and intended for any audience are accepted.
+            ValidateIssuer = false,
+            ValidateAudience = false,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwtSettings.Key)),
+
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -322,6 +339,24 @@ app.MapGet("/api/vulnerable/expired-token/profile",
     .RequireAuthorization(policy =>
     {
         policy.AuthenticationSchemes.Add("ExpiredJwt");
+        policy.RequireAuthenticatedUser();
+    });
+
+
+app.MapGet("/api/vulnerable/issuer-audience/profile",
+        (ClaimsPrincipal user) =>
+        {
+            return Results.Ok(new
+            {
+                message = "JWT with untrusted issuer/audience accepted.",
+                warning = "Issuer and audience validation are disabled.",
+                username = user.Identity?.Name,
+                role = user.FindFirst(ClaimTypes.Role)?.Value
+            });
+        })
+    .RequireAuthorization(policy =>
+    {
+        policy.AuthenticationSchemes.Add("InvalidIssuerAudienceJwt");
         policy.RequireAuthenticatedUser();
     });
 

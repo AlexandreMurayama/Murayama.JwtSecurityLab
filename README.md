@@ -20,12 +20,13 @@ The project provides isolated vulnerable scenarios alongside correctly configure
 
 Rather than only describing JWT attacks theoretically, each scenario can be reproduced against the local lab and includes technical documentation and evidence.
 
-The current scenarios demonstrate four different failures in the JWT trust model:
+The current scenarios demonstrate five different failures in the JWT trust model:
 
 - accepting modified claims without validating the signature;
 - accepting unsigned tokens using `alg:none`;
 - using a predictable HMAC signing secret that can be recovered offline;
-- accepting expired tokens when lifetime validation is disabled.
+- accepting expired tokens when lifetime validation is disabled;
+- accepting tokens from an untrusted issuer or intended for a different audience.
 
 > ⚠️ This project is intentionally vulnerable and was created exclusively for education, security research, portfolio demonstration, and authorized testing.
 
@@ -222,6 +223,39 @@ Vulnerable endpoint + same expired JWT
 
 ---
 
+### JWT-05 — Issuer / Audience Validation Bypass
+
+This scenario demonstrates what happens when an application validates the JWT signature and lifetime but fails to enforce the expected issuer and audience.
+
+The token is correctly signed and has not expired, but its `iss` and `aud` claims belong to a different trust context.
+
+The vulnerable authentication scheme deliberately uses:
+
+```csharp
+ValidateIssuer = false;
+ValidateAudience = false;
+```
+
+#### Result
+
+```text
+Secure endpoint + wrong issuer/audience JWT
+→ 401 Unauthorized
+
+Vulnerable endpoint + same JWT
+→ 200 OK
+```
+
+**Impact:**
+
+- tokens intended for another application may be accepted;
+- trust boundaries between services can be bypassed;
+- cross-service token reuse may become possible.
+
+📄 [Technical write-up](docs/attacks/JWT-05-issuer-audience-validation-bypass.md)
+
+---
+
 ## 🔬 Attack Comparison
 
 | ID | Vulnerability | Signature State | Result |
@@ -230,6 +264,7 @@ Vulnerable endpoint + same expired JWT
 | JWT-02 | `alg:none` Bypass | Missing | Unsigned JWT is trusted |
 | JWT-03 | Weak HMAC Secret | **Valid** | Attacker signs arbitrary JWTs |
 | JWT-04 | Token Expiration Bypass | **Valid** | Expired JWT remains accepted |
+| JWT-05 | Issuer / Audience Validation Bypass | **Valid** | Token from wrong trust context is accepted |
 
 Together, the scenarios demonstrate an important JWT security principle:
 
@@ -255,6 +290,13 @@ Token is authentic but expired
 Application ignores token lifetime
             ↓
 Expired JWT accepted
+
+JWT-05
+Token is valid but belongs to another trust context
+            ↓
+Application ignores issuer and audience
+            ↓
+Wrong-context JWT accepted
 ```
 
 ---
@@ -323,13 +365,15 @@ Murayama.JwtSecurityLab/
 │   │   ├── JWT-01-signature-validation-bypass.md
 │   │   ├── JWT-02-alg-none-bypass.md
 │   │   ├── JWT-03-weak-hmac-secret.md
-│   │   └── JWT-04-token-expiration-bypass.md
+│   │   ├── JWT-04-token-expiration-bypass.md
+│   │   └── JWT-05-issuer-audience-validation-bypass.md
 │   │
 │   └── screenshots/
 │       ├── JWT-01/
 │       ├── JWT-02/
 │       ├── JWT-03/
-│       └── JWT-04/
+│       ├── JWT-04/
+│       └── JWT-05/
 │
 ├── src/
 │   └── Murayama.JwtSecurityLab.Api/
@@ -413,6 +457,7 @@ dotnet run --urls "http://0.0.0.0:5227"
 | `POST` | `/api/weak-auth/login` | JWT-03 authentication |
 | `GET` | `/api/vulnerable/weak-secret/admin` | JWT-03 vulnerable resource |
 | `GET` | `/api/vulnerable/expired-token/profile` | JWT-04 vulnerable endpoint |
+| `GET` | `/api/vulnerable/issuer-audience/profile` | JWT-05 vulnerable endpoint |
 
 ---
 
@@ -438,6 +483,7 @@ Available write-ups:
 - [JWT-02 — `alg:none` Authentication Bypass](docs/attacks/JWT-02-alg-none-bypass.md)
 - [JWT-03 — Weak HMAC Secret](docs/attacks/JWT-03-weak-hmac-secret.md)
 - [JWT-04 — Token Expiration Bypass](docs/attacks/JWT-04-token-expiration-bypass.md)
+- [JWT-05 — Issuer / Audience Validation Bypass](docs/attacks/JWT-05-issuer-audience-validation-bypass.md)
 
 ---
 
@@ -489,6 +535,7 @@ Completed scenarios:
 - [x] JWT-02 — `alg:none` Authentication Bypass
 - [x] JWT-03 — Weak HMAC Secret
 - [x] JWT-04 — Token Expiration Bypass
+- [x] JWT-05 — Issuer / Audience Validation Bypass
 
 Additional JWT security scenarios, automated tests, and defensive improvements may be added in future iterations.
 
