@@ -76,6 +76,27 @@ builder.Services
             ValidateLifetime = true,
             ClockSkew = TimeSpan.Zero
         };
+    })
+    .AddJwtBearer("ExpiredJwt", options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtSettings.Issuer,
+
+            ValidateAudience = true,
+            ValidAudience = jwtSettings.Audience,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwtSettings.Key)),
+
+            // INTENTIONALLY VULNERABLE:
+            // Expired JWTs are accepted by this authentication scheme.
+            ValidateLifetime = false,
+
+            ClockSkew = TimeSpan.Zero
+        };
     });
 
 builder.Services.AddAuthorization();
@@ -284,6 +305,24 @@ app.MapGet("/api/vulnerable/weak-secret/admin",
     {
         policy.AuthenticationSchemes.Add("WeakJwt");
         policy.RequireRole("Admin");
+    });
+
+
+app.MapGet("/api/vulnerable/expired-token/profile",
+        (ClaimsPrincipal user) =>
+        {
+            return Results.Ok(new
+            {
+                message = "Expired JWT accepted.",
+                warning = "Token lifetime validation is disabled.",
+                username = user.Identity?.Name,
+                role = user.FindFirst(ClaimTypes.Role)?.Value
+            });
+        })
+    .RequireAuthorization(policy =>
+    {
+        policy.AuthenticationSchemes.Add("ExpiredJwt");
+        policy.RequireAuthenticatedUser();
     });
 
 
