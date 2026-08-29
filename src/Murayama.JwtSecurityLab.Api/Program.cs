@@ -9,6 +9,7 @@ using Murayama.JwtSecurityLab.Api.Settings;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Registra os serviços utilizados pela API.
 builder.Services.AddOpenApi();
 
 builder.Services.Configure<JwtSettings>(
@@ -35,10 +36,13 @@ builder.Services.AddSingleton<NoneAlgorithmJwtService>();
 
 builder.Services.AddSingleton<WeakJwtService>();
 
+// JWT-06: cache em memória utilizado para detectar reutilização de tokens.
+builder.Services.AddSingleton<JwtReplayCache>();
+
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
-    // Secure JWT scheme - default authentication
+    // Esquema JWT seguro - autenticação padrão da aplicação
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
@@ -58,7 +62,7 @@ builder.Services
         };
     })
 
-    // JWT-03 - Deliberately weak HMAC secret
+    // JWT-03 - Segredo HMAC deliberadamente fraco
     .AddJwtBearer("WeakJwt", options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
@@ -91,8 +95,8 @@ builder.Services
             IssuerSigningKey = new SymmetricSecurityKey(
                 Encoding.UTF8.GetBytes(jwtSettings.Key)),
 
-            // INTENTIONALLY VULNERABLE:
-            // Expired JWTs are accepted by this authentication scheme.
+            // INTENCIONALMENTE VULNERÁVEL:
+            // JWTs expirados são aceitos por este esquema de autenticação.
             ValidateLifetime = false,
 
             ClockSkew = TimeSpan.Zero
@@ -102,8 +106,8 @@ builder.Services
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            // INTENTIONALLY VULNERABLE:
-            // Tokens from any issuer and intended for any audience are accepted.
+            // INTENCIONALMENTE VULNERÁVEL:
+            // Tokens de qualquer issuer e destinados a qualquer audience são aceitos.
             ValidateIssuer = false,
             ValidateAudience = false,
 
@@ -130,6 +134,7 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Usuários em memória utilizados exclusivamente pelos cenários do laboratório.
 var users = new[]
 {
     new User
@@ -148,6 +153,7 @@ var users = new[]
     }
 };
 
+// Endpoint de verificação de saúde da aplicação.
 app.MapGet("/api/health", () =>
 {
     return Results.Ok(new
@@ -158,6 +164,7 @@ app.MapGet("/api/health", () =>
     });
 });
 
+// Autenticação padrão: gera um JWT utilizando a configuração segura.
 app.MapPost("/api/auth/login",
     (LoginRequest request, JwtService jwtService) =>
     {
@@ -179,6 +186,7 @@ app.MapPost("/api/auth/login",
     });
 
 
+// JWT-03: autenticação isolada que utiliza um segredo HMAC deliberadamente fraco.
 app.MapPost("/api/weak-auth/login",
     (LoginRequest request, WeakJwtService weakJwtService) =>
     {
@@ -200,6 +208,7 @@ app.MapPost("/api/weak-auth/login",
     });
 
 
+// Endpoint protegido pelo esquema JWT seguro padrão.
 app.MapGet("/api/profile",
     (HttpContext context) =>
     {
@@ -217,6 +226,7 @@ app.MapGet("/api/profile",
     })
     .RequireAuthorization();
 
+// Recurso administrativo seguro: exige autenticação e a role Admin.
 app.MapGet("/api/admin",
     () =>
     {
@@ -228,6 +238,7 @@ app.MapGet("/api/admin",
     .RequireAuthorization(policy =>
         policy.RequireRole("Admin"));
 
+// JWT-01: lê as claims sem validar criptograficamente a assinatura do JWT.
 app.MapGet("/api/vulnerable/admin",
     (HttpContext context, VulnerableJwtService vulnerableJwtService) =>
     {
@@ -267,6 +278,7 @@ app.MapGet("/api/vulnerable/admin",
         });
     });
 
+// JWT-02: demonstra a aceitação insegura de tokens não assinados com alg:none.
 app.MapGet("/api/vulnerable/alg-none/admin",
     (HttpContext context, NoneAlgorithmJwtService noneAlgorithmJwtService) =>
     {
@@ -309,6 +321,7 @@ app.MapGet("/api/vulnerable/alg-none/admin",
     });
 
 
+// JWT-03: recurso protegido por um JWT corretamente validado, porém assinado com segredo fraco.
 app.MapGet("/api/vulnerable/weak-secret/admin",
         () =>
         {
@@ -325,6 +338,7 @@ app.MapGet("/api/vulnerable/weak-secret/admin",
     });
 
 
+// JWT-04: aceita JWT expirado porque a validação de lifetime está desabilitada.
 app.MapGet("/api/vulnerable/expired-token/profile",
         (ClaimsPrincipal user) =>
         {
@@ -343,6 +357,7 @@ app.MapGet("/api/vulnerable/expired-token/profile",
     });
 
 
+// JWT-05: aceita JWT mesmo quando issuer e audience não pertencem ao contexto confiável.
 app.MapGet("/api/vulnerable/issuer-audience/profile",
         (ClaimsPrincipal user) =>
         {
@@ -359,6 +374,76 @@ app.MapGet("/api/vulnerable/issuer-audience/profile",
         policy.AuthenticationSchemes.Add("InvalidIssuerAudienceJwt");
         policy.RequireAuthenticatedUser();
     });
+
+
+
+// JWT-06: endpoint vulnerável a replay.
+// O JWT passa pela validação segura padrão, porém a aplicação não controla
+// se o mesmo token já foi utilizado anteriormente nesta operação.
+app.MapPost("/api/vulnerable/replay/redeem",
+        (ClaimsPrincipal user) =>
+        {
+            // O jti identifica de forma única o JWT quando essa claim está presente.
+            // Neste endpoint ele é apenas lido e retornado; não existe controle de reutilização.
+            var jti = user.FindFirst("jti")?.Value;
+
+            return Results.Ok(new
+            {
+                message = "Reward redeemed successfully.",
+                warning = "This endpoint does not prevent JWT replay.",
+                username = user.Identity?.Name,
+                jti
+            });
+        })
+    .RequireAuthorization();
+
+
+// JWT-06: contraparte protegida contra replay.
+// O JWT continua sendo validado normalmente pelo esquema seguro.
+// Além disso, o jti é registrado para impedir a reutilização do mesmo token.
+app.MapPost("/api/secure/replay/redeem",
+        (ClaimsPrincipal user, JwtReplayCache replayCache) =>
+        {
+            // Recupera o identificador único do JWT.
+            var jti = user.FindFirst("jti")?.Value;
+
+            // Recupera a data de expiração do token.
+            var expClaim = user.FindFirst("exp")?.Value;
+
+            // Um token utilizado neste endpoint deve possuir jti e exp.
+            if (string.IsNullOrWhiteSpace(jti) ||
+                string.IsNullOrWhiteSpace(expClaim) ||
+                !long.TryParse(expClaim, out var expUnix))
+            {
+                return Results.Unauthorized();
+            }
+
+            // Converte a expiração Unix do JWT para UTC.
+            var expiresAt =
+                DateTimeOffset.FromUnixTimeSeconds(expUnix).UtcDateTime;
+
+            // A primeira utilização registra o jti.
+            // Se TryRegisterToken retornar false, o mesmo JWT
+            // já foi utilizado anteriormente.
+            if (!replayCache.TryRegisterToken(jti, expiresAt))
+            {
+                return Results.Conflict(new
+                {
+                    message = "JWT replay detected.",
+                    warning = "This token has already been used.",
+                    jti
+                });
+            }
+
+            return Results.Ok(new
+            {
+                message = "Reward redeemed successfully.",
+                protection = "JWT replay protection is enabled.",
+                username = user.Identity?.Name,
+                jti
+            });
+        })
+    .RequireAuthorization();
 
 
 app.Run();

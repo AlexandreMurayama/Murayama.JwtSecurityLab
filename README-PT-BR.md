@@ -20,13 +20,14 @@ O projeto fornece cenários vulneráveis isolados juntamente com uma implementa�
 
 Em vez de apenas descrever ataques JWT de forma teórica, cada cenário pode ser reproduzido no laboratório local e possui documentação técnica e evidências.
 
-Os cenários atualmente implementados demonstram cinco falhas diferentes no modelo de confiança do JWT:
+Os cenários atualmente implementados demonstram seis falhas ou fragilidades diferentes no modelo de confiança e utilização de JWT:
 
 - aceitação de claims modificadas sem validação da assinatura;
 - aceitação de tokens não assinados utilizando `alg:none`;
 - utilização de um segredo HMAC previsível que pode ser recuperado offline;
 - aceitação de tokens expirados quando a validação de tempo de vida está desabilitada;
-- aceitação de tokens de um issuer não confiável ou destinados a outra audience.
+- aceitação de tokens de um issuer não confiável ou destinados a outra audience;
+- reutilização de um bearer token legítimo em uma operação de uso único.
 
 > ⚠️ Este projeto é intencionalmente vulnerável e foi criado exclusivamente para fins educacionais, pesquisa em segurança, demonstração de portfólio e testes autorizados.
 
@@ -256,6 +257,38 @@ Endpoint vulnerável + mesmo JWT
 
 ---
 
+### JWT-06 — Ataque de Replay de JWT
+
+Este cenário demonstra como um bearer token legítimo e ainda válido pode ser reutilizado para repetir uma operação quando a aplicação não implementa proteção contra replay.
+
+Diferentemente dos cenários anteriores, o JWT não é modificado nem falsificado. Sua assinatura, issuer, audience e tempo de vida permanecem válidos. O endpoint vulnerável aceita repetidamente o mesmo token porque não controla se o identificador único `jti` daquele JWT já foi consumido. A contraparte segura registra o `jti` em um cache de replay em memória e rejeita utilizações posteriores do mesmo JWT.
+
+#### Resultado
+
+```text
+Endpoint vulnerável + JWT legítimo
+→ 200 OK
+
+Endpoint vulnerável + mesmo JWT reutilizado
+→ 200 OK
+
+Endpoint protegido contra replay + JWT legítimo
+→ 200 OK
+
+Endpoint protegido contra replay + mesmo JWT reutilizado
+→ 409 Conflict
+```
+
+**Impacto:**
+
+- execução repetida de operações sensíveis;
+- duplicação de transações ou ações de uso único;
+- abuso de bearer tokens capturados enquanto permanecem válidos.
+
+📄 [Documentação técnica](docs/attacks/JWT-06-jwt-replay-attack.md)
+
+---
+
 ## 🔬 Comparação dos Ataques
 
 | ID | Vulnerabilidade | Estado da Assinatura | Resultado |
@@ -265,6 +298,7 @@ Endpoint vulnerável + mesmo JWT
 | JWT-03 | Segredo HMAC Fraco | **Válida** | Atacante assina JWTs arbitrários |
 | JWT-04 | Bypass de Expiração do Token | **Válida** | JWT expirado continua sendo aceito |
 | JWT-05 | Bypass da Validação de Issuer / Audience | **Válida** | Token de outro contexto de confiança é aceito |
+| JWT-06 | Ataque de Replay de JWT | **Válida** | Mesmo token legítimo é aceito repetidamente |
 
 Em conjunto, os cenários demonstram um princípio importante de segurança JWT:
 
@@ -297,6 +331,15 @@ O token é válido, mas pertence a outro contexto de confiança
 A aplicação ignora issuer e audience
                     ↓
 JWT de contexto incorreto aceito
+
+JWT-06
+O token é legítimo e ainda está válido
+                    ↓
+O mesmo bearer token é reutilizado
+                    ↓
+A aplicação não controla o uso anterior
+                    ↓
+A operação sensível é executada novamente
 ```
 
 ---
@@ -366,20 +409,23 @@ Murayama.JwtSecurityLab/
 │   │   ├── JWT-02-alg-none-bypass.md
 │   │   ├── JWT-03-weak-hmac-secret.md
 │   │   ├── JWT-04-token-expiration-bypass.md
-│   │   └── JWT-05-issuer-audience-validation-bypass.md
+│   │   ├── JWT-05-issuer-audience-validation-bypass.md
+│   │   └── JWT-06-jwt-replay-attack.md
 │   │
 │   └── screenshots/
 │       ├── JWT-01/
 │       ├── JWT-02/
 │       ├── JWT-03/
 │       ├── JWT-04/
-│       └── JWT-05/
+│       ├── JWT-05/
+│       └── JWT-06/
 │
 ├── src/
 │   └── Murayama.JwtSecurityLab.Api/
 │       ├── DTOs/
 │       ├── Models/
 │       ├── Services/
+│       │   └── JwtReplayCache.cs
 │       ├── Settings/
 │       ├── Program.cs
 │       └── Murayama.JwtSecurityLab.Api.csproj
@@ -458,6 +504,8 @@ dotnet run --urls "http://0.0.0.0:5227"
 | `GET` | `/api/vulnerable/weak-secret/admin` | Recurso vulnerável do JWT-03 |
 | `GET` | `/api/vulnerable/expired-token/profile` | Endpoint vulnerável do JWT-04 |
 | `GET` | `/api/vulnerable/issuer-audience/profile` | Endpoint vulnerável do JWT-05 |
+| `POST` | `/api/vulnerable/replay/redeem` | Endpoint vulnerável a replay do JWT-06 |
+| `POST` | `/api/secure/replay/redeem` | Endpoint do JWT-06 protegido contra replay |
 
 ---
 
@@ -484,6 +532,7 @@ Documentações disponíveis:
 - [JWT-03 — Segredo HMAC Fraco](docs/attacks/JWT-03-weak-hmac-secret.md)
 - [JWT-04 — Bypass de Expiração do Token](docs/attacks/JWT-04-token-expiration-bypass.md)
 - [JWT-05 — Bypass da Validação de Issuer / Audience](docs/attacks/JWT-05-issuer-audience-validation-bypass.md)
+- [JWT-06 — Ataque de Replay de JWT](docs/attacks/JWT-06-jwt-replay-attack.md)
 
 ---
 
@@ -501,7 +550,8 @@ As aplicações devem:
 - validar issuer, audience e expiração;
 - realizar autorização somente após autenticação bem-sucedida;
 - não confiar em claims controladas pelo atacante antes da validação;
-- rotacionar as chaves de assinatura quando houver suspeita de comprometimento.
+- rotacionar as chaves de assinatura quando houver suspeita de comprometimento;
+- aplicar controles resistentes a replay em operações de uso único ou de alto risco quando necessário.
 
 Um JWT só deve ser considerado confiável depois que toda a política de validação for satisfeita.
 
@@ -536,6 +586,7 @@ Cenários concluídos:
 - [x] JWT-03 — Segredo HMAC Fraco
 - [x] JWT-04 — Bypass de Expiração do Token
 - [x] JWT-05 — Bypass da Validação de Issuer / Audience
+- [x] JWT-06 — Ataque de Replay de JWT
 
 Novos cenários de segurança JWT, testes automatizados e melhorias defensivas poderão ser adicionados em futuras iterações.
 
