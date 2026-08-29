@@ -20,11 +20,12 @@ The project provides isolated vulnerable scenarios alongside correctly configure
 
 Rather than only describing JWT attacks theoretically, each scenario can be reproduced against the local lab and includes technical documentation and evidence.
 
-The current scenarios demonstrate three different failures in the JWT trust model:
+The current scenarios demonstrate four different failures in the JWT trust model:
 
 - accepting modified claims without validating the signature;
 - accepting unsigned tokens using `alg:none`;
-- using a predictable HMAC signing secret that can be recovered offline.
+- using a predictable HMAC signing secret that can be recovered offline;
+- accepting expired tokens when lifetime validation is disabled.
 
 > ⚠️ This project is intentionally vulnerable and was created exclusively for education, security research, portfolio demonstration, and authorized testing.
 
@@ -189,6 +190,38 @@ Forged Alice/Admin JWT
 
 ---
 
+### JWT-04 — Token Expiration Bypass
+
+This scenario demonstrates what happens when an application correctly validates a JWT signature but fails to enforce the token lifetime.
+
+The token contains a valid signature, issuer, and audience, but its `exp` claim indicates that it has already expired.
+
+The vulnerable authentication scheme deliberately uses:
+
+```csharp
+ValidateLifetime = false;
+```
+
+#### Result
+
+```text
+Secure endpoint + expired JWT
+→ 401 Unauthorized
+
+Vulnerable endpoint + same expired JWT
+→ 200 OK
+```
+
+**Impact:**
+
+- expired credentials remain usable;
+- stolen tokens may remain useful beyond their intended lifetime;
+- session expiration policies can be bypassed.
+
+📄 [Technical write-up](docs/attacks/JWT-04-token-expiration-bypass.md)
+
+---
+
 ## 🔬 Attack Comparison
 
 | ID | Vulnerability | Signature State | Result |
@@ -196,6 +229,7 @@ Forged Alice/Admin JWT
 | JWT-01 | Signature Validation Bypass | Invalid | Modified claims are trusted |
 | JWT-02 | `alg:none` Bypass | Missing | Unsigned JWT is trusted |
 | JWT-03 | Weak HMAC Secret | **Valid** | Attacker signs arbitrary JWTs |
+| JWT-04 | Token Expiration Bypass | **Valid** | Expired JWT remains accepted |
 
 Together, the scenarios demonstrate an important JWT security principle:
 
@@ -214,6 +248,13 @@ JWT-03
 Signing secret is recovered
             ↓
 Attacker generates legitimately signed JWTs
+
+JWT-04
+Token is authentic but expired
+            ↓
+Application ignores token lifetime
+            ↓
+Expired JWT accepted
 ```
 
 ---
@@ -281,12 +322,14 @@ Murayama.JwtSecurityLab/
 │   ├── attacks/
 │   │   ├── JWT-01-signature-validation-bypass.md
 │   │   ├── JWT-02-alg-none-bypass.md
-│   │   └── JWT-03-weak-hmac-secret.md
+│   │   ├── JWT-03-weak-hmac-secret.md
+│   │   └── JWT-04-token-expiration-bypass.md
 │   │
 │   └── screenshots/
 │       ├── JWT-01/
 │       ├── JWT-02/
-│       └── JWT-03/
+│       ├── JWT-03/
+│       └── JWT-04/
 │
 ├── src/
 │   └── Murayama.JwtSecurityLab.Api/
@@ -369,6 +412,7 @@ dotnet run --urls "http://0.0.0.0:5227"
 | `GET` | `/api/vulnerable/alg-none/admin` | JWT-02 vulnerable endpoint |
 | `POST` | `/api/weak-auth/login` | JWT-03 authentication |
 | `GET` | `/api/vulnerable/weak-secret/admin` | JWT-03 vulnerable resource |
+| `GET` | `/api/vulnerable/expired-token/profile` | JWT-04 vulnerable endpoint |
 
 ---
 
@@ -393,6 +437,7 @@ Available write-ups:
 - [JWT-01 — Signature Validation Bypass](docs/attacks/JWT-01-signature-validation-bypass.md)
 - [JWT-02 — `alg:none` Authentication Bypass](docs/attacks/JWT-02-alg-none-bypass.md)
 - [JWT-03 — Weak HMAC Secret](docs/attacks/JWT-03-weak-hmac-secret.md)
+- [JWT-04 — Token Expiration Bypass](docs/attacks/JWT-04-token-expiration-bypass.md)
 
 ---
 
@@ -443,6 +488,7 @@ Completed scenarios:
 - [x] JWT-01 — Signature Validation Bypass
 - [x] JWT-02 — `alg:none` Authentication Bypass
 - [x] JWT-03 — Weak HMAC Secret
+- [x] JWT-04 — Token Expiration Bypass
 
 Additional JWT security scenarios, automated tests, and defensive improvements may be added in future iterations.
 

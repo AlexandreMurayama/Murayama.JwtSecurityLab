@@ -20,11 +20,12 @@ O projeto fornece cenários vulneráveis isolados juntamente com uma implementa�
 
 Em vez de apenas descrever ataques JWT de forma teórica, cada cenário pode ser reproduzido no laboratório local e possui documentação técnica e evidências.
 
-Os cenários atualmente implementados demonstram três falhas diferentes no modelo de confiança do JWT:
+Os cenários atualmente implementados demonstram quatro falhas diferentes no modelo de confiança do JWT:
 
 - aceitação de claims modificadas sem validação da assinatura;
 - aceitação de tokens não assinados utilizando `alg:none`;
-- utilização de um segredo HMAC previsível que pode ser recuperado offline.
+- utilização de um segredo HMAC previsível que pode ser recuperado offline;
+- aceitação de tokens expirados quando a validação de tempo de vida está desabilitada.
 
 > ⚠️ Este projeto é intencionalmente vulnerável e foi criado exclusivamente para fins educacionais, pesquisa em segurança, demonstração de portfólio e testes autorizados.
 
@@ -189,6 +190,38 @@ JWT forjado Alice/Admin
 
 ---
 
+### JWT-04 — Bypass de Expiração do Token
+
+Este cenário demonstra o que acontece quando uma aplicação valida corretamente a assinatura do JWT, mas não aplica a validação do tempo de vida do token.
+
+O token possui assinatura, issuer e audience válidos, porém sua claim `exp` indica que ele já expirou.
+
+O esquema de autenticação vulnerável utiliza deliberadamente:
+
+```csharp
+ValidateLifetime = false;
+```
+
+#### Resultado
+
+```text
+Endpoint seguro + JWT expirado
+→ 401 Unauthorized
+
+Endpoint vulnerável + mesmo JWT expirado
+→ 200 OK
+```
+
+**Impacto:**
+
+- credenciais expiradas permanecem utilizáveis;
+- tokens roubados podem continuar válidos além do período esperado;
+- políticas de expiração de sessão podem ser contornadas.
+
+📄 [Documentação técnica](docs/attacks/JWT-04-token-expiration-bypass.md)
+
+---
+
 ## 🔬 Comparação dos Ataques
 
 | ID | Vulnerabilidade | Estado da Assinatura | Resultado |
@@ -196,6 +229,7 @@ JWT forjado Alice/Admin
 | JWT-01 | Bypass da Validação de Assinatura | Inválida | Claims modificadas são aceitas |
 | JWT-02 | Bypass com `alg:none` | Ausente | JWT não assinado é aceito |
 | JWT-03 | Segredo HMAC Fraco | **Válida** | Atacante assina JWTs arbitrários |
+| JWT-04 | Bypass de Expiração do Token | **Válida** | JWT expirado continua sendo aceito |
 
 Em conjunto, os cenários demonstram um princípio importante de segurança JWT:
 
@@ -214,6 +248,13 @@ JWT-03
 O segredo de assinatura é recuperado
                     ↓
     Atacante gera JWTs legitimamente assinados
+
+JWT-04
+O token é autêntico, porém está expirado
+                    ↓
+A aplicação ignora o tempo de vida
+                    ↓
+           JWT expirado aceito
 ```
 
 ---
@@ -281,12 +322,14 @@ Murayama.JwtSecurityLab/
 │   ├── attacks/
 │   │   ├── JWT-01-signature-validation-bypass.md
 │   │   ├── JWT-02-alg-none-bypass.md
-│   │   └── JWT-03-weak-hmac-secret.md
+│   │   ├── JWT-03-weak-hmac-secret.md
+│   │   └── JWT-04-token-expiration-bypass.md
 │   │
 │   └── screenshots/
 │       ├── JWT-01/
 │       ├── JWT-02/
-│       └── JWT-03/
+│       ├── JWT-03/
+│       └── JWT-04/
 │
 ├── src/
 │   └── Murayama.JwtSecurityLab.Api/
@@ -369,6 +412,7 @@ dotnet run --urls "http://0.0.0.0:5227"
 | `GET` | `/api/vulnerable/alg-none/admin` | Endpoint vulnerável do JWT-02 |
 | `POST` | `/api/weak-auth/login` | Autenticação do JWT-03 |
 | `GET` | `/api/vulnerable/weak-secret/admin` | Recurso vulnerável do JWT-03 |
+| `GET` | `/api/vulnerable/expired-token/profile` | Endpoint vulnerável do JWT-04 |
 
 ---
 
@@ -393,6 +437,7 @@ Documentações disponíveis:
 - [JWT-01 — Bypass da Validação de Assinatura](docs/attacks/JWT-01-signature-validation-bypass.md)
 - [JWT-02 — Bypass de Autenticação com `alg:none`](docs/attacks/JWT-02-alg-none-bypass.md)
 - [JWT-03 — Segredo HMAC Fraco](docs/attacks/JWT-03-weak-hmac-secret.md)
+- [JWT-04 — Bypass de Expiração do Token](docs/attacks/JWT-04-token-expiration-bypass.md)
 
 ---
 
@@ -443,6 +488,7 @@ Cenários concluídos:
 - [x] JWT-01 — Bypass da Validação de Assinatura
 - [x] JWT-02 — Bypass de Autenticação com `alg:none`
 - [x] JWT-03 — Segredo HMAC Fraco
+- [x] JWT-04 — Bypass de Expiração do Token
 
 Novos cenários de segurança JWT, testes automatizados e melhorias defensivas poderão ser adicionados em futuras iterações.
 
