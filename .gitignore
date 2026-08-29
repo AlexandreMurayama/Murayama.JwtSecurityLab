@@ -1,0 +1,17 @@
+# JetBrains Rider
+.idea/
+
+# .NET build artifacts
+**/bin/
+**/obj/
+
+# User-specific files
+*.user
+*.suo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local pentest artifacts
+pentest/
